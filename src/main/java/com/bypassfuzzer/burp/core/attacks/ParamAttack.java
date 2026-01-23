@@ -8,9 +8,12 @@ import com.bypassfuzzer.burp.core.RateLimiter;
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -18,10 +21,24 @@ import java.util.function.Consumer;
 /**
  * Debug parameter injection attack.
  * Appends debug/admin query parameters to bypass access controls.
+ *
+ * Attack order:
+ * 1. Fuzz existing URL params (preserve name case, try different values)
+ * 2. Add new URL params (standard payloads)
  */
 public class ParamAttack implements AttackStrategy {
 
     private static final String ATTACK_TYPE = "Param";
+    private static final String EXISTING_PARAM_TYPE = "Param (Existing)";
+
+    // Values to try when fuzzing existing params
+    private static final String[] FUZZ_VALUES = {
+        "true", "1", "yes", "on", "admin", "root", "false", "0", "no", "off"
+    };
+
+    public ParamAttack() {
+        // Default constructor
+    }
 
     @Override
     public String getAttackType() {
@@ -37,26 +54,101 @@ public class ParamAttack implements AttackStrategy {
         // Extract just the path+query from the full URL
         String basePath = extractPathAndQuery(targetUrl);
 
+        // Phase 1: Fuzz existing URL query parameters first
+        fuzzExistingUrlParams(api, originalRequest, basePath, resultCallback, isRunning, rateLimiter);
+
+        // Phase 2: Add new URL query string parameters
+        executeUrlParamAttacks(api, originalRequest, basePath, paramPayloads, resultCallback, isRunning, rateLimiter);
+    }
+
+    /**
+     * Fuzz existing URL query parameters by trying different values while preserving param name case.
+     */
+    private void fuzzExistingUrlParams(MontoyaApi api, HttpRequest originalRequest, String basePath,
+                                       Consumer<AttackResult> resultCallback, BooleanSupplier isRunning,
+                                       RateLimiter rateLimiter) {
+
+        // Parse existing query parameters
+        Map<String, String> existingParams = parseQueryParams(basePath);
+        if (existingParams.isEmpty()) {
+            return;
+        }
+
+        // Get path without query string
+        String pathOnly = basePath.contains("?") ? basePath.substring(0, basePath.indexOf("?")) : basePath;
+
+        for (Map.Entry<String, String> param : existingParams.entrySet()) {
+            String paramName = param.getKey();
+
+            // Try each fuzz value for this parameter
+            for (String fuzzValue : FUZZ_VALUES) {
+                if (!isRunning.getAsBoolean()) {
+                    return;
+                }
+
+                try {
+                    // Build new query string with modified value for this param
+                    StringBuilder newQuery = new StringBuilder();
+                    for (Map.Entry<String, String> p : existingParams.entrySet()) {
+                        if (newQuery.length() > 0) {
+                            newQuery.append("&");
+                        }
+                        if (p.getKey().equals(paramName)) {
+                            // Use fuzz value for this param
+                            newQuery.append(paramName).append("=").append(fuzzValue);
+                        } else {
+                            // Keep original value
+                            newQuery.append(p.getKey()).append("=").append(p.getValue());
+                        }
+                    }
+
+                    String modifiedPath = pathOnly + "?" + newQuery;
+
+                    // Apply rate limiting
+                    if (rateLimiter != null) {
+                        rateLimiter.waitBeforeRequest();
+                    }
+
+                    HttpRequest modifiedRequest = originalRequest.withPath(modifiedPath);
+                    HttpResponse response = api.http().sendRequest(modifiedRequest).response();
+
+                    AttackResult result = new AttackResult(
+                        EXISTING_PARAM_TYPE,
+                        paramName + "=" + fuzzValue,
+                        modifiedRequest,
+                        response
+                    );
+
+                    resultCallback.accept(result);
+
+                } catch (Exception e) {
+                    api.logging().logToError("Error fuzzing existing param '" + paramName + "': " + e.getMessage());
+                }
+            }
+        }
+    }
+
+    /**
+     * Execute standard URL query parameter attacks (adding new params).
+     */
+    private void executeUrlParamAttacks(MontoyaApi api, HttpRequest originalRequest, String basePath,
+                                        List<String> paramPayloads, Consumer<AttackResult> resultCallback,
+                                        BooleanSupplier isRunning, RateLimiter rateLimiter) {
+
         for (String param : paramPayloads) {
             if (!isRunning.getAsBoolean()) {
                 break;
             }
 
             try {
-                // Build modified path with parameter
                 String modifiedPath = appendParameter(basePath, param);
 
-                // Create new request with modified path
-                // Apply rate limiting
                 if (rateLimiter != null) {
                     rateLimiter.waitBeforeRequest();
                 }
                 HttpRequest modifiedRequest = originalRequest.withPath(modifiedPath);
-
-                // Send request
                 HttpResponse response = api.http().sendRequest(modifiedRequest).response();
 
-                // Create result
                 AttackResult result = new AttackResult(
                     ATTACK_TYPE,
                     param,
@@ -73,6 +165,41 @@ public class ParamAttack implements AttackStrategy {
     }
 
     /**
+     * Parse query parameters from a URL path.
+     * Returns a LinkedHashMap to preserve order.
+     */
+    private Map<String, String> parseQueryParams(String pathWithQuery) {
+        Map<String, String> params = new LinkedHashMap<>();
+
+        int queryStart = pathWithQuery.indexOf("?");
+        if (queryStart == -1 || queryStart == pathWithQuery.length() - 1) {
+            return params;
+        }
+
+        String queryString = pathWithQuery.substring(queryStart + 1);
+        String[] pairs = queryString.split("&");
+
+        for (String pair : pairs) {
+            int eqIdx = pair.indexOf("=");
+            if (eqIdx > 0) {
+                String name = pair.substring(0, eqIdx);
+                String value = eqIdx < pair.length() - 1 ? pair.substring(eqIdx + 1) : "";
+                try {
+                    // Decode URL-encoded values but preserve the name as-is
+                    params.put(name, URLDecoder.decode(value, StandardCharsets.UTF_8.name()));
+                } catch (Exception e) {
+                    params.put(name, value);
+                }
+            } else if (!pair.isEmpty()) {
+                // Param with no value
+                params.put(pair, "");
+            }
+        }
+
+        return params;
+    }
+
+    /**
      * Build list of debug parameter payloads from resource file.
      */
     private List<String> buildParamPayloads() {
@@ -81,13 +208,51 @@ public class ParamAttack implements AttackStrategy {
         // Add case variations
         List<String> allPayloads = new ArrayList<>(basePayloads);
         for (String payload : basePayloads) {
-            // Generate 3 random case variations per payload
+            // First add systematic case variations (more likely to hit common patterns)
+            allPayloads.add(capitalizeParamName(payload));  // admin=true -> Admin=true
+            allPayloads.add(upperCaseParamName(payload));   // admin=true -> ADMIN=true
+
+            // Then generate 3 random case variations per payload
             for (int i = 0; i < 3; i++) {
                 allPayloads.add(randomizeCase(payload));
             }
         }
 
         return allPayloads;
+    }
+
+    /**
+     * Capitalize first letter of parameter name (camelCase style).
+     * admin=true -> Admin=true
+     */
+    private String capitalizeParamName(String payload) {
+        int eqIdx = payload.indexOf('=');
+        if (eqIdx <= 0) {
+            return payload;
+        }
+        String name = payload.substring(0, eqIdx);
+        String value = payload.substring(eqIdx);
+
+        if (name.isEmpty()) {
+            return payload;
+        }
+
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1).toLowerCase() + value;
+    }
+
+    /**
+     * Convert parameter name to all uppercase.
+     * admin=true -> ADMIN=true
+     */
+    private String upperCaseParamName(String payload) {
+        int eqIdx = payload.indexOf('=');
+        if (eqIdx <= 0) {
+            return payload;
+        }
+        String name = payload.substring(0, eqIdx);
+        String value = payload.substring(eqIdx);
+
+        return name.toUpperCase() + value;
     }
 
     /**
