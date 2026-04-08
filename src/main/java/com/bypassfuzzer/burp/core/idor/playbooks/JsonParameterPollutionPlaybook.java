@@ -3,8 +3,6 @@ package com.bypassfuzzer.burp.core.idor.playbooks;
 import burp.api.montoya.http.message.requests.HttpRequest;
 import com.bypassfuzzer.burp.core.idor.IdorRequestContext;
 import com.bypassfuzzer.burp.http.LocatedParameter;
-import com.bypassfuzzer.burp.http.RequestParameterSupport;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,44 +42,23 @@ public class JsonParameterPollutionPlaybook implements IdorPlaybook {
 
         List<IdorRequestVariant> variants = new ArrayList<>();
         for (LocatedParameter parameter : context.bodyIdentifiers()) {
-            addVariant(
+            JsonBodyPlaybookSupport.addDuplicateKeyVariant(
                 variants,
                 targetRequest,
                 parameter,
-                authorized,
-                target,
-                "authorized,target"
+                IdorPlaybookSupport.toJsonScalar(authorized),
+                IdorPlaybookSupport.toJsonScalar(target),
+                "duplicate keys authorized,target"
             );
-            addVariant(
+            JsonBodyPlaybookSupport.addDuplicateKeyVariant(
                 variants,
                 targetRequest,
                 parameter,
-                target,
-                authorized,
-                "target,authorized"
+                IdorPlaybookSupport.toJsonScalar(target),
+                IdorPlaybookSupport.toJsonScalar(authorized),
+                "duplicate keys target,authorized"
             );
         }
         return variants;
-    }
-
-    private static void addVariant(List<IdorRequestVariant> variants,
-                                   HttpRequest targetRequest,
-                                   LocatedParameter parameter,
-                                   String firstValue,
-                                   String secondValue,
-                                   String orderLabel) {
-        HttpRequest updated = RequestParameterSupport.replaceJsonParameterWithDuplicateKeys(
-            targetRequest,
-            parameter,
-            IdorPlaybookSupport.toJsonScalar(firstValue),
-            IdorPlaybookSupport.toJsonScalar(secondValue)
-        );
-        if (targetRequest.bodyToString().equals(updated.bodyToString())) {
-            return;
-        }
-        variants.add(new IdorRequestVariant(
-            parameter.path() + " duplicate keys " + orderLabel,
-            updated
-        ));
     }
 }
