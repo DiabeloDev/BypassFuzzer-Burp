@@ -1,5 +1,39 @@
 # BypassFuzzer — Burp Suite and CLI
 
+The Java Burp Extension version of my BypassFuzzer tool
+
+## Table of contents
+
+- [Table of Contents](#table-of-contents)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Burp Suite extension](#burp-suite-extension)
+- [Standalone CLI](#standalone-cli)
+- [Docker](#docker)
+- [Building from source (optional)](#building-from-source-optional)
+- [CLI usage](#cli-usage)
+- [Shared behavior and verification](#shared-behavior-and-verification)
+- [Sweep](#sweep)
+- [Targeted bypass](#targeted-bypass)
+- [IDOR / BOLA](#idor--bola)
+- [URL validation](#url-validation)
+- [Runtime controls](#runtime-controls)
+- [YAML jobs](#yaml-jobs)
+- [Results and evidence](#results-and-evidence)
+- [Burp Suite usage](#burp-suite-usage)
+- [Basic Workflow](#basic-workflow)
+- [Dashboard](#dashboard)
+- [Sweep Tab](#sweep-tab)
+- [Bypass Tab](#bypass-tab)
+- [URL Validation tab](#url-validation-tab)
+- [Documentation](#documentation)
+- [Custom Payloads](#custom-payloads)
+- [Syncing with Upstream](#syncing-with-upstream)
+- [Credits](#credits)
+
+---
+
 An authorization-bypass fuzzer available as both a Burp Suite extension and a standalone Java/Docker CLI. The Burp extension is the behavioral reference. Both surfaces use the mutation catalogs, Sweep workflow, adaptive throttling, header policy, result filters, and retry format in `core`. Burp supplies its message transport, Proxy history, editors, and native Collaborator generator; the CLI supplies file inputs, a standalone HTTP transport, evidence output, and an operator-configured OOB generator.
 
 ## Table of Contents
@@ -547,7 +581,7 @@ Formats are `tsv`, `jsonl`, `hosts`, and `payloads`. Filters include status and 
 
 1. **Send Request to BypassFuzzer:**
    - In Proxy, Sitemap, or Repeater, find any 403/401, any suspiciously blocked request
-   - Right-click request 
+   - Right-click request
    - Select `Send to BypassFuzzer`, then choose `Bypass`, `IDOR`, or `URL Validation`
 ![](images/image1.png)
 2. **Open the Request Session:**
@@ -662,7 +696,7 @@ If Burp receives no response, Sweep retries safe `GET`/`HEAD` probes over HTTP/1
 4) Results table, sortable columns
 
 5) Inspect a result's request & response
-     
+
 **Start Fuzzing**
    - Click the **Start Fuzzing** button
    - Results appear in real-time, filtered with your criteria in real-time
@@ -773,13 +807,17 @@ python3 scripts/sync-url-cheatsheet.py
 
 The script clones the upstream repo, rebuilds the source JSON, and reports what changed. Review the generated payload diff before committing it.
 
-## License
-
-MIT License - see [LICENSE](LICENSE) file for details.
-
 ## Credits
 
 - Original Python tool: [@intrudir](https://twitter.com/intrudir)
 - Smart filter algorithm: [@defparam](https://twitter.com/defparam)
 - Unicode overflow technique: [PortSwigger Research](https://portswigger.net/research/bypassing-character-blocklists-with-unicode-overflows)
 - Portswigger for the URL validation cheatsheet
+
+## Contributing
+
+Open an issue before a large change.
+
+## License
+
+`MIT` — see [LICENSE](LICENSE), which is the original licence and has not been modified.
